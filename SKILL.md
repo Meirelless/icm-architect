@@ -81,7 +81,7 @@ Their pauses become stage boundaries. Their "I always check X before Y" become c
 - **Contract**: how a step works (becomes a `CONTEXT.md`)
 - **Factory**: stable reference (goes to `_shared/`)
 - **Product**: run-specific artifacts (goes to a stage's `output/` or a record folder)
-- **Dead**: stale, duplicated, or superseded (propose `_archive/`, never delete), and only once step 4 finds nothing that depends on it
+- **Dead**: stale, duplicated, or superseded (propose `_archive/`, never delete), and only once step 4 finds nothing that depends on it. A duplicate has the same name (ignoring copy suffixes like `(1)`) and the same content: same content under different names is several files a person uses, and the same name with different content is a choice for the owner. Compare office formats (`.docx`, `.pptx`) by their unzipped text and media, not their bytes.
 
 **4. Find what points at each file before proposing a move.** Apparent disuse is not proof. Check links inside the workspace, sibling `../` paths, symlinks, and consumers outside it: other repos, configs, scheduled jobs, agent configs that hardcode a path. Nothing in the tree names the outside consumers, so ask the owner. A file with a live referrer is held, or moved only if every referrer is updated in the same change.
 
