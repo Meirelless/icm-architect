@@ -10,7 +10,8 @@ folder named with --skip:
   - markdown links [text](path), .md paths in consumes: / produces: frontmatter, and import
     lines such as @AGENTS.md (the one-line pointers CLAUDE.md and GEMINI.md hold).
     Web links, #anchors, {placeholders} and [[wikilinks]] are not checked.
-  - backticked paths in list items under an Inputs heading, relative to the file or to ROOT.
+  - backticked paths in list items under an Inputs heading, relative to the file or to ROOT
+    (a path with spaces counts when its first part exists, so a backticked command does not).
     A reference (every-run) input must exist; any other input passes if its folder exists,
     since this run's output may not be made yet.
 Fenced code blocks are skipped.
@@ -18,12 +19,18 @@ Fenced code blocks are skipped.
 --graph FILE also writes the graph it walked, one JSON object per line: first the root (relative
 to FILE), then each file (path, type, title, description, tags) and each link between .md files.
 viz.py draws it.
+
+--budget [N] also sizes every file with an Inputs heading: the file plus each input that exists,
+a folder counted as all the files in it, at about 4 characters a token. Text files count as they
+are, .docx/.pptx/.xlsx by their text; a PDF or other binary has no text to count and is named
+instead. Lists each one over N tokens (default 8000) as a warning; the exit code stays the links'.
 """
 import json
 import os
 import re
 import sys
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 try:
@@ -33,7 +40,7 @@ except Exception:
 
 SKIP = {"node_modules", "_archive", "_templates", "raw"}
 LINK = re.compile(r"\[[^\]]*\]\((<[^>]+>|[^)\s]+)\)")
-TICK = re.compile(r"`([^`\s]+)`")
+TICK_INPUT = re.compile(r"`([^`]+)`")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 LINK_KEYS = re.compile(r"^(?:consumes|produces):\s*(.+)$", re.M)
 IMPORT = re.compile(r"^@(\S+\.md)\s*$")
@@ -80,8 +87,71 @@ def looks_like_path(s):
     return "/" in s or bool(re.search(r"\.\w{1,5}$", s))
 
 
+def spaced_path(f, root, s):
+    """A backticked input with spaces is a path, not a command, when its first part is there."""
+    first = s.split("/")[0]
+    return first in (".", "..") or any((base / first).exists() for base in (f.parent, root))
+
+
+TEXT_SUFFIXES = {".md", ".txt", ".csv", ".json", ".yaml", ".yml", ".py", ".html", ".xml"}
+OFFICE_TEXT = {".docx": r"word/document\.xml", ".pptx": r"ppt/slides/slide\d+\.xml", ".xlsx": r"xl/sharedStrings\.xml"}
+CHARS_PER_TOKEN = 4
+DEFAULT_BUDGET = 8000
+
+
+def text_chars(path):
+    """Characters of readable text in a file, or None when it has none to count (PDF, image...)."""
+    suffix = path.suffix.lower()
+    try:
+        if suffix in TEXT_SUFFIXES:
+            return len(path.read_text(encoding="utf-8-sig", errors="replace"))
+        if suffix not in OFFICE_TEXT:
+            return None
+        with zipfile.ZipFile(path) as z:
+            part = re.compile(OFFICE_TEXT[suffix])
+            xml = " ".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if part.fullmatch(n))
+    except (zipfile.BadZipFile, OSError):
+        return None
+    return len(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", xml)).strip())
+
+
+def files_in(path):
+    return sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
+
+
+def size_of(paths):
+    """(characters, names with no text) for files and folders, each file counted once."""
+    files = dict.fromkeys(p.resolve() for path in paths for p in files_in(path))
+    chars, uncounted = 0, []
+    for p in files:
+        n = text_chars(p)
+        if n is None:
+            uncounted.append(p.name)
+        else:
+            chars += n
+    return chars, uncounted
+
+
+def budget_report(contracts, limit):
+    over = []
+    for rel, f, inputs in contracts:
+        chars, uncounted = size_of([f, *inputs])
+        tokens = chars // CHARS_PER_TOKEN
+        if tokens > limit:
+            note = f" (not counted: {', '.join(uncounted)})" if uncounted else ""
+            over.append(f"over budget: {rel}: about {tokens} tokens with its inputs, limit {limit}{note}")
+    for line in over:
+        print(line)
+    print(f"{len(contracts)} contracts sized, {len(over)} over {limit} tokens")
+
+
 def main():
-    args, skip, graph_out = sys.argv[1:], set(SKIP), None
+    args, skip, graph_out, budget = sys.argv[1:], set(SKIP), None, None
+    if "--budget" in args:
+        i = args.index("--budget")
+        has_n = i + 1 < len(args) and args[i + 1].isdigit()
+        budget = int(args[i + 1]) if has_n else DEFAULT_BUDGET
+        del args[i:i + (2 if has_n else 1)]
     while "--skip" in args:
         i = args.index("--skip")
         skip.add(args[i + 1])
@@ -94,7 +164,7 @@ def main():
 
     files = sorted(f for f in root.rglob("*.md")
                    if not any(p.startswith(".") or p in skip for p in f.relative_to(root).parts[:-1]))
-    broken, nodes, edges, checked = [], [], [], 0
+    broken, nodes, edges, checked, contracts = [], [], [], 0, []
 
     def link(f, rel, target):
         nonlocal checked
@@ -117,11 +187,12 @@ def main():
             for target in re.findall(r"[^\s\[\],\"']+\.md\b", m.group(1)):
                 link(f, rel, target)
         title = field(front, "title")
-        in_inputs = False
+        in_inputs, has_inputs, inputs = False, False, []
         for line in lines_outside_fences(body):
             h = HEADING.match(line)
             if h:
                 in_inputs = h.group(2).strip().lower() == "inputs"
+                has_inputs = has_inputs or in_inputs
                 title = title or (h.group(2) if h.group(1) == "#" else "")
                 continue
             imp = IMPORT.match(line.strip())
@@ -131,14 +202,17 @@ def main():
                 link(f, rel, m.group(1)[1:-1] if m.group(1).startswith("<") else m.group(1))
             if in_inputs and re.match(r"\s*[-*]\s", line):
                 strict = "reference" in line.lower()  # every-run inputs must already exist
-                for m in TICK.finditer(line):
-                    p = m.group(1)
-                    if not looks_like_path(p):
+                for m in TICK_INPUT.finditer(line):
+                    p = m.group(1).strip()
+                    if not looks_like_path(p) or (re.search(r"\s", p) and not spaced_path(f, root, p)):
                         continue
                     checked += 1
                     hits = [(f.parent / p).resolve(), (root / p).resolve()]
                     if not any(h.exists() or (not strict and h.parent.is_dir()) for h in hits):
                         broken.append(f"{rel}: input `{p}`")
+                    inputs.extend([h for h in hits if h.exists()][:1])
+        if has_inputs:
+            contracts.append((rel, f, inputs))
         nodes.append({"node": rel, "type": field(front, "type"), "title": title or f.stem,
                       "description": field(front, "description"), "tags": field(front, "tags")})
 
@@ -157,6 +231,8 @@ def main():
     for b in broken:
         print(b)
     print(f"{len(files)} files, {checked} links and inputs checked, {len(broken)} broken")
+    if budget is not None:
+        budget_report(contracts, budget)
     sys.exit(1 if broken else 0)
 
 

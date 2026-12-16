@@ -101,7 +101,8 @@ Walk it cold, as an agent with no memory:
 - Is any routing file carrying content? Move it to a shelf; leave a pointer.
 - Is any fact stored in two places? Pick one home; link from the other.
 - Does `python -I _tools/links.py` pass (or, with no Python, does every link you follow resolve)? After a restructure, it shows every link and contract input inside the tree still resolves; consumers outside it are the owner's list from step 4.
-- Does one contract plus its inputs stay under about 8,000 tokens?
+- Does one contract plus its inputs stay under about 8,000 tokens? Count the text inside office files and every file of an input folder, not just the `.md`: `links.py --budget` does. A PDF or scan it cannot read is named, not counted; size it by hand. Over budget, point at the one file the run needs instead of its folder, or give a long reference a short shelf note to read in its place.
+- Where an output exists, is its check met on disk? A finished output with an open item its own check forbids (a `pending` line, a draft in the delivered folder) is a broken invariant: name it to the owner, who alone knows whether the check was done and not written down.
 - Is every broken invariant explained where it breaks?
 
 Then run the form's own checks, in its reference. If a step fails, fix the structure, not by explaining more but by moving or splitting files until the walk works.
@@ -119,4 +120,4 @@ Then run the form's own checks, in its reference. If a step fails, fix the struc
 - [references/system-map.md](references/system-map.md): the audit pipeline for a System map. Read when that form is chosen.
 - [references/bundle-from-sources.md](references/bundle-from-sources.md): building a Knowledge bundle from transcripts, interviews or research, with every quote checked. Read when that variant is chosen.
 - [assets/templates/](assets/templates/): copyable starters. Any form: `entry.md` (copied to the root as `AGENTS.md`), `CONTEXT.md`, `stage-CONTEXT.md`, `questionnaire.md`. Context map: `context-map-node.md`, `context-map-schema.md`. System map: `object.md`, `process.md`. Bundle from sources: `concept.md`, `source.md`, `plan.md`, `claim.md`, `bundle-schema.md`, `keep-out.txt`.
-- [scripts/](scripts/): optional standard-library Python, copied into a workspace's `_tools/`. `links.py` checks that links and input paths resolve (`--graph` also writes the graph); `viz.py` draws one or more graphs as `viz.html`; `index.py` writes `_index.md` from the notes; `quotes.py` checks quotes against their sources and keeps keep-out phrases out.
+- [scripts/](scripts/): optional standard-library Python, copied into a workspace's `_tools/`. `links.py` checks that links and input paths resolve (`--graph` also writes the graph, `--budget` sizes each contract with its inputs); `viz.py` draws one or more graphs as `viz.html`; `index.py` writes `_index.md` from the notes; `quotes.py` checks quotes against their sources and keeps keep-out phrases out.
