@@ -22,6 +22,7 @@ outside sources/raw/ and _meta/, frontmatter included. --show-cuts lists what ev
 import bisect
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 try:
@@ -40,14 +41,16 @@ PAGE_LINE = re.compile(r"^\s*\[?page\s+(\d+)\]?\s*$", re.I)
 CITATION_LIKE = re.compile(rf"{TIME}|\bpp?\.?\s*\d+|\bpages?\b|§", re.I)
 WORDS_HEADING = re.compile(r"#{1,6}\s*in\s+(their|his|her|the speaker'?s?)\s+words", re.I)
 NEGATION = re.compile(r"\b(never|not|no|none|nothing|nobody|without|cannot|neither|nor|hardly|"
-                      r"cant|dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|wouldnt|shouldnt|couldnt)\b")
+                      r"cant|dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|wouldnt|shouldnt|couldnt|"
+                      r"não|nao|nunca|nem|nada|ninguém|ninguem|nenhum|nenhuma|jamais|sem|tampouco)\b")
 
 problems, warnings, cuts = [], [], []
 
 
 def norm(s):
-    s = s.lower().replace("’", "'").replace("'", "")
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", s)).strip()
+    """Lowercase, drop apostrophes and punctuation; letters with accents are kept (não stays não)."""
+    s = unicodedata.normalize("NFC", s).lower().replace("’", "'").replace("'", "")
+    return re.sub(r"\s+", " ", re.sub(r"[\W_]+", " ", s)).strip()
 
 
 def secs(t):
